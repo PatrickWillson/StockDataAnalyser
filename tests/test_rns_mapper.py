@@ -468,3 +468,54 @@ def test_a_statement_of_comprehensive_loss_is_an_income_statement():
         ["Loss before taxation", "(811,011)", "(789,200)"], ["Taxation", "-", "-"],
         ["Loss for the year", "(811,011)", "(789,200)"]])
     assert parse_statement(page, 1).net_income == (-811_011, -789_200)
+
+
+_SPLIT = [["For the year ended 30 June 2019"], ["2019", "2018"], ["£'000", "£'000"], ["Revenue", "42,522", "36,891"],
+          ["Cost of sales", "(4,377)", "(4,625)"], ["Profit before income tax", "11,040", "8,697"],
+          ["Income tax expense", "(58)", "(683)"]]
+
+
+def test_the_owners_total_is_taken_not_their_continuing_operations():
+    """dotDigital 2019: the owners' list gives continuing 10,982, discontinued (2,457), then the total 8,525."""
+    owners = [["Profit for the year from continuing operations", "10,982", "8,014"],
+              ["(Loss)/Profit for the year from discontinued operations", "(2,457)", "544"],
+              ["Attributable to the owners of the parent:"],
+              ["Profit for the period from continuing operations", "10,982", "8,014"],
+              ["(Loss)/Profit for the period from discontinued operations", "(2,457)", "544"]]
+    total = [["Profit for the period attributable to the owners of the Company", "8,525", "8,558"]]
+    page = _table("CONSOLIDATED INCOME STATEMENT", _SPLIT + owners + total)
+    assert parse_statement(page, 1).net_income == (8_525_000, 8_558_000)
+    # no combined owners' line: the statement's total for the year, never the continuing part
+    page = _table("CONSOLIDATED INCOME STATEMENT", _SPLIT + owners[:2] + [["Profit for the year", "8,525", "8,558"]] + owners[2:])
+    assert parse_statement(page, 1).net_income == (8_525_000, 8_558_000)
+
+
+def test_owners_of_continuing_operations_are_the_net_income_when_nothing_is_discontinued():
+    page = _table("CONSOLIDATED INCOME STATEMENT", _SPLIT + [
+        ["Profit for the year from continuing operations attributable to owners of the parent", "10,900", "8,000"],
+        ["Non-controlling interests", "82", "14"]])
+    assert parse_statement(page, 1).net_income == (10_900_000, 8_000_000)
+    page = _table("CONSOLIDATED INCOME STATEMENT", _SPLIT + [
+        ["Loss from discontinued operations", "-", "-"],
+        ["Profit from continuing and discontinued operations attributable to owners of the parent", "10,900", "8,000"]])
+    assert parse_statement(page, 1).net_income == (10_900_000, 8_000_000)
+
+
+def test_owners_stated_only_as_continuing_and_discontinued_parts_are_added():
+    """SigmaRoc 2024: owners - continuing 22,578, owners - discontinued 678, minorities 5,380 (28,636 in all)."""
+    page = _table("CONSOLIDATED INCOME STATEMENT", _SPLIT + [
+        ["Profit/(loss) from continuing operations", "27,958", "12,808"],
+        ["Profit/(loss) from discontinued operations", "678", "3,910"], ["Profit/(loss)", "28,636", "16,718"],
+        ["Profit/(loss) attributable to:"], ["Owners of the parent - continuing", "22,578", "9,624"],
+        ["Owners of the parent - discontinued", "678", "3,910"], ["Non-controlling interest", "5,380", "3,184"]])
+    assert parse_statement(page, 1).net_income == (23_256_000, 13_534_000)
+
+
+def test_an_attribution_right_after_the_discontinued_line_is_the_whole_profit():
+    """RNS 9823588 (2026): continuing 1,300, discontinued (716), then 'Attributable to:' equity holders 584, with no
+    line for the total."""
+    page = _table("CONSOLIDATED INCOME STATEMENT", _SPLIT + [
+        ["Profit for the year from continuing operations", "1,300", "1,087"],
+        ["Loss from discontinued operations", "(716)", "(425)"], ["Attributable to:"],
+        ["- Equity holders of the parent", "584", "662"]])
+    assert parse_statement(page, 1).net_income == (584_000, 662_000)

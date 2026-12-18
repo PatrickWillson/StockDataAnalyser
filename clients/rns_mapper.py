@@ -333,11 +333,39 @@ def _read_block(block: List[List[str]], heading: str, announced: Optional[dt.dat
         return bool(re.search(r"per share|earnings per|dividend|non.?controlling|minority|^(?:total )?equity\b"
                               r"|before tax", text, re.I))
 
-    found = (first(lambda own, joined: bool(OWNERS.search(joined) or (re.search(r"attributable to", joined, re.I)
-                                                                     and OWNER_LINE.match(own)))
-                   and not excluded(joined)
-                   and ("comprehensive" not in joined.lower()
-                        or re.search(r"(?:profit|loss) and total comprehensive", joined, re.I) is not None), pair=True)
+    def owners_line(own: str, joined: str) -> bool:
+        return (bool(OWNERS.search(joined) or (re.search(r"attributable to", joined, re.I) and OWNER_LINE.match(own)))
+                and not excluded(joined)
+                and ("comprehensive" not in joined.lower()
+                     or re.search(r"(?:profit|loss) and total comprehensive", joined, re.I) is not None))
+
+    def part_only(own: str, joined: str) -> bool:
+        """Continuing or discontinued operations alone ('continuing and discontinued' is the whole; so is a bare
+        'Attributable to:' right after the discontinued line, which has no total line above it: RNS 9823588)."""
+        if re.search(r"continuing (?:and|&) discontinued", joined, re.I):
+            return False
+        if re.search(r"continuing|discontinued", own, re.I):
+            return True
+        after_both = any(re.search(r"discontinued", line, re.I) and joined.lower().startswith(f"{line} attributable to".lower())
+                         for line, _, _ in data)
+        return re.search(r"continuing|discontinued", joined, re.I) is not None and not after_both
+
+    def owners_parts() -> Optional[Tuple[str, Tuple[float, float]]]:
+        """The owners' continuing and discontinued lines added, where only the parts are stated (SigmaRoc 2024)."""
+        parts = [next(((joined, got) for own, joined, tokens in data
+                       if re.search(kind, own, re.I) and owners_line(own, joined)
+                       and (got := figures_of(tokens, pair=True)) is not None), None)
+                 for kind in (r"(?<!dis)continuing", r"discontinued")]
+        if None in parts:
+            return None
+        (label, a), (_, b) = parts
+        return f"{label} + discontinued", (a[0] + b[0], a[1] + b[1])
+
+    # with something discontinued, the owners' continuing part is not their net income (dotDigital 2019: continuing
+    # 10,982, discontinued (2,457), total 8,525)
+    discontinued = any(re.search(r"discontinu", own, re.I) and any(_value(t) for t in tokens) for own, _, tokens in data)
+    found = (first(lambda own, joined: owners_line(own, joined) and not part_only(own, joined), pair=True)
+             or (owners_parts() if discontinued else first(owners_line, pair=True))
              # 'Total (loss)/profit for the year' after continuing and discontinued lines is the year's net income
              or first(lambda own, joined: re.match(r"^total ", own, re.I) is not None and bool(FOR_THE_YEAR.match(own))
                       and "comprehensive" not in own.lower() and not excluded(own))
