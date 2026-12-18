@@ -84,7 +84,6 @@ def test_disagreement_with_yahoo_gives_no_dossier(eulerpool, yahoo, message):
 
 # --- Yahoo statements path ---
 
-from clients.unfiled_company_source import SOURCE_NAME as YAHOO_SOURCE  # noqa: E402
 from clients.yfinance_client import YahooStatements  # noqa: E402
 
 ENDS = ("2026-02-28", "2025-02-28", "2024-02-29")
@@ -112,7 +111,7 @@ class StatementsYahoo(FakeYahoo):
 
 def test_yahoo_statements_alone_give_the_recent_years():
     f = UnfiledCompanySource(StatementsYahoo(_statements())).fetch_fundamentals("HBH.XETRA")
-    assert f.source == YAHOO_SOURCE
+    assert f.source == "Yahoo Finance statements"
     assert [r.period_end for r in f.annual_income_statements] == list(ENDS)
     assert f.annual_income_statements[0].eps == pytest.approx(140e6 / 16e6)
     assert f.annual_balance_sheets[0].long_term_debt == 900e6            # debt incl. the reported lease line
@@ -313,3 +312,12 @@ def test_eulerpool_years_are_refused_when_it_disagrees_with_the_company_years():
     f = UnfiledCompanySource(LondonYahoo(), vendor, None, filed).fetch_fundamentals("HBH.LSE")
     assert "2022-02-28" not in {r.period_end for r in f.annual_income_statements}
     assert any("Eulerpool" in n and "not used" in n and "the company's own" in n for n in f.notes)
+
+
+def test_the_source_names_every_source_that_gave_years():
+    """The dossier's source line had named only Yahoo and Eulerpool, whatever the older years came from."""
+    filed = FakeCompaniesHouse(rows=(IncomeStatementRow("2023-02-28", None, 90.4e6, None),))
+    vendor = VendorYears([("2023-02-28", 90.0), ("2022-02-28", 80.0)])
+    f = UnfiledCompanySource(LondonYahoo(), vendor, None, filed).fetch_fundamentals("HBH.LSE")
+    assert f.source == "Yahoo Finance statements (+ Companies House filed accounts, Eulerpool history)"
+    assert UnfiledCompanySource(LondonYahoo(), None).fetch_fundamentals("HBH.LSE").source == "Yahoo Finance statements"

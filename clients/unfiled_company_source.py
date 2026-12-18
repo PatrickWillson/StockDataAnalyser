@@ -102,7 +102,9 @@ class UnfiledCompanySource:
             notes.append(f"History: {years} fiscal years ({yahoo_years} from Yahoo Finance{older}); tests needing more years "
                          "fail or show N/A because of this data limit, not because of the company's record")
         notes.append("No quarterly figures: TTM is N/A")
-        return home_listing_fundamentals(ticker, SOURCE_NAME, yahoo, profile, replace(annual, notes=()), notes,
+        names = ", ".join(name for name, n in added if n)
+        source = f"Yahoo Finance statements (+ {names} history)" if names else "Yahoo Finance statements"
+        return home_listing_fundamentals(ticker, source, yahoo, profile, replace(annual, notes=()), notes,
                                          fallback_name=profile.name or ticker, data_name="Yahoo Finance's statements")
 
     def _eulerpool_data(self, yahoo, profile):
