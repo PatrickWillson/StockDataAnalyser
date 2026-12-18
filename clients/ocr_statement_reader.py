@@ -365,6 +365,11 @@ def table_html(rows: List[Row], made_up_date: str) -> Optional[Tuple[str, List[f
             continue
         data_started = data_started or bool(placed)
         if not placed:
+            if pending is None and _continues_above(label, html[-1], body[k + 1] if k + 1 < len(body) else None):
+                # the label wrapped below its own figures ('Net return on ordinary activities  123,430' / 'after
+                # taxation', Baillie Gifford Japan 2025)
+                html[-1] = html[-1].replace("</td>", f" {label}</td>", 1)
+                continue
             if pending is not None and re.match(r"[a-z]", label):      # a label continued on the next line
                 pending = f"{pending} {label}"
                 html[-1] = f"<tr><td>{pending}</td></tr>"
@@ -437,6 +442,17 @@ def names_accounts_year(years: List[Optional[int]], made_up_date: str) -> bool:
     January may be headed by the year before ('2015' for the year to 2 January 2016)."""
     end = dt.date.fromisoformat(made_up_date)
     return end.year in years or (end.month == 1 and end.day <= 10 and end.year - 1 in years)
+
+
+def _continues_above(label: str, above: str, below: Optional[Row]) -> bool:
+    """Whether a line without figures ('before/after taxation ...') ends the label of the figures above it: that line
+    has figures, its label says nothing of tax, and no figures without a label follow (they would be this line's)."""
+    if not re.match(r"(?:before|after) tax", label, re.I) or above.count("<td>") < 2:
+        return False
+    first = re.sub(r"<[^>]+>", "", above.split("</td>")[0])
+    if not re.search(r"profit|loss|return", first, re.I) or re.search(r"\btax", first, re.I):
+        return False
+    return below is None or bool(re.search(r"[A-Za-z]{3}", below.text)) or not any(NUM.match(w.t) for w in below.words)
 
 
 def _staggered_years(body: List[Row], made_up_date: str) -> Tuple[List[Row], Optional[int]]:

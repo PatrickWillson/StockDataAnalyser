@@ -864,3 +864,26 @@ def test_continuing_and_discontinued_lines_tie_the_total_when_profit_before_tax_
     reading = read_statement(rows_from_words(page(lines)), "2024-12-31")
     assert reading.accepted and reading.accepted.net_income == (-52_841_000, -33_256_000)
     assert "continuing + discontinued = profit for the year" in reading.notes[0]
+
+
+def test_a_label_wrapped_below_its_figures_belongs_to_them():
+    """Baillie Gifford Japan 2025: 'Net return on ordinary activities  124,917  65,339' / 'before taxation', tax, then
+    'Net return on ordinary activities  123,430  63,759' / 'after taxation for the financial year'. A label above its
+    figures ('Net return on ordinary activities' / 'after taxation  123,430  63,759') is still joined downwards."""
+    def read(below):
+        ret = [("Net", 80), ("return", 220), ("on", 280), ("ordinary", 460), ("activities", 680)]
+        def wrapped(y, tail, cur, pri):
+            tail = [(w, 120 + 180 * k) for k, w in enumerate(tail.split())]
+            return ([(y, ret + [(cur, CUR), (pri, PRI)]), (y + 35, tail)] if below else
+                    [(y, ret), (y + 35, tail + [(cur, CUR), (pri, PRI)])])
+        rows = [(100, [("Consolidated", 300), ("income", 450), ("statement", 650)]), (180, [("2025", CUR), ("2024", PRI)]),
+                (230, [("£000", CUR), ("£000", PRI)]), (300, [("Income", 200), ("14,939", CUR), ("15,803", PRI)]),
+                (350, [("Expenses", 220), ("(4,190)", CUR), ("(4,297)", PRI)])] \
+            + wrapped(420, "before taxation", "124,917", "65,339") \
+            + [(500, [("Tax", 80), ("on", 140), ("activities", 360), ("(1,487)", CUR), ("(1,580)", PRI)])] \
+            + wrapped(560, "after taxation for the year", "123,430", "63,759")
+        return read_statement(rows_from_words(page(rows)), "2025-08-31")
+    for below in (True, False):
+        reading = read(below)
+        assert reading.accepted and reading.accepted.net_income == (123_430_000, 63_759_000), below
+        assert "profit before tax + tax" in reading.notes[0]
