@@ -11,6 +11,8 @@ declared dividend but no financial statements yet.
 
 from hypothesis import given, strategies as st
 from core.graham_math import GrahamCalculator
+from hypothesis import settings
+
 from core.investor_tests.criteria import earnings_stability
 
 
@@ -453,3 +455,40 @@ def test_a_known_deficit_still_fails_alongside_unknown_years():
     history.update({f'{2018 - i}-12-31': _year(0.0, revenue=0.0) for i in range(3)})
     years = sorted(history, reverse=True)
     assert earnings_stability(history, years, min_years=10, period=10) == 'FAIL'
+
+
+def _record(years, **losses):
+    return {end: {"revenue": 1e8, "net_income": losses.get(f"y{end[:4]}", 1e7), "total_equity": 5e7, "eps": 0.2}
+            for end in years}
+
+
+def _stability(history, years):
+    return earnings_stability(history, sorted(history, reverse=True), min_years=years, period=years)
+
+
+def test_a_year_missing_between_the_held_years_is_unknown_not_skipped():
+    """Baillie Gifford Japan's accounts for 2022 (a loss of 155M) could not be read: the years either side must not
+    pass for an unbroken record."""
+    history = _record([f"{y}-08-31" for y in range(2013, 2026) if y != 2022])
+    assert _stability(history, 10) == _stability(history, 5) == "N/A (Net income unknown)"
+    # a known deficit settles it, and a year missing before the period does not matter
+    assert _stability(_record(list(history), y2019=-1e6), 10) == "FAIL"
+    assert _stability(_record([f"{y}-08-31" for y in range(2010, 2026) if y != 2014]), 10) == "PASS"
+
+
+def test_a_changed_year_end_is_not_a_missing_year():
+    """53-week years, and periods of 13, 17 and 18 months after a change of year end, leave no year out."""
+    for ends in (["2025-01-03", "2023-12-29", "2022-12-30", "2021-12-31", "2021-01-01"],
+                 ["2023-01-31", "2022-01-31", "2020-12-31", "2019-12-31", "2018-12-31"],
+                 ["2021-12-31", "2020-12-31", "2019-12-31", "2018-07-31", "2017-07-31"],
+                 ["2021-12-31", "2020-12-31", "2019-12-31", "2018-06-30", "2017-06-30"],
+                 ["2025", "2024", "2023", "2022", "2021"]):
+        assert _stability(_record(ends), 5) == "PASS", ends
+
+
+@given(st.integers(5, 10), st.integers(1, 8), st.integers(1, 3))
+@settings(max_examples=150)
+def test_a_gap_inside_the_period_never_passes(period, start, width):
+    start = min(start, period - 1)
+    years = [2025 - k for k in range(16) if not start <= k < start + width]
+    assert _stability(_record([f"{y}-12-31" for y in years]), period) == "N/A (Net income unknown)"

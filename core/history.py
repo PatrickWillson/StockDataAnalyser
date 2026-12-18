@@ -94,6 +94,18 @@ def fiscal_year(period_end: str) -> str:
     return str(end.year - 1) if end.month == 1 and end.day <= 7 else str(end.year)
 
 
+def years_missing_between(later: str, earlier: str) -> int:
+    """
+    How many fiscal years are missing between two consecutive held period ends. A period lasts up to 18 months when
+    the year end changes, so 13 to 18 months between them leave none out; two years leave out one.
+    """
+    try:
+        days = (dt.date.fromisoformat(later) - dt.date.fromisoformat(earlier)).days
+    except (TypeError, ValueError):
+        return max(0, int(fiscal_year(later)) - int(fiscal_year(earlier)) - 1)
+    return max(0, round((days - 60) / 365.25) - 1)
+
+
 def fiscal_year_of_date(date: str, period_ends: Sequence[str]) -> str:
     """
     The fiscal year a date falls in, as 'YYYY': the year of the first reported period end on or after it, and

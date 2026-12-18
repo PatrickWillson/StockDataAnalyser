@@ -51,7 +51,7 @@
 |---|---|---|---|
 | 4.1 | Adequate size | Industrials ≥ $100m annual sales; utilities ≥ $50m total assets (1972 dollars) | [S] |
 | 4.2 | Strong financial condition | Industrials: current assets ≥ 2 × current liabilities **and** long-term debt ≤ net current assets (working capital = CA − CL). Public utilities: debt ≤ 2 × stock equity at book value; the current-ratio test is dropped | [S] (several summaries agree) |
-| 4.3 | Earnings stability | Some earnings (no deficit) in each of the past 10 years | [S] |
+| 4.3 | Earnings stability | Some earnings (no deficit) in each of the past 10 years (a year whose earnings are not held, also one missing between held years, cannot be shown to meet it: N/A, never a pass; the same for 5.3 **[I]**) | [S] |
 | 4.4 | Dividend record | Uninterrupted payments for at least the past 20 years | [S] |
 | 4.5 | Earnings growth | Per-share earnings up at least one-third over 10 years, **using three-year averages at the beginning and end** | [S] — window **decided 2026-11-01** (user, from the one published reading found, GrahamValue): latest 3 reported years vs the reported years 9–11 back |
 | 4.6 | Moderate P/E | *Current price not more than 15 × average earnings of the past three years* | [S] (consistent across sources) |

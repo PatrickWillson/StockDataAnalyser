@@ -8,7 +8,7 @@ Moved verbatim from GrahamCalculator (M4.4); the Graham alignment of each criter
 from typing import Optional, Tuple
 
 from core.history import (has_balance_sheet_data, has_statement_data, has_statement_or_current_assets,
-                          net_income_known, row_at)
+                          net_income_known, row_at, years_missing_between)
 from core.models import or_default
 
 
@@ -34,12 +34,18 @@ def earnings_stability(history: dict, years: list, min_years: int = 8, period: i
     Incomplete years (dividend data only, no statements) are skipped. A year with statement data but
     no net income (core.history.net_income_known) is unknown, not a deficit: the test FAILs when the
     known years alone settle it (too many deficits), else it is "N/A (Net income unknown)", never a pass.
+    A year missing between two held years (no row, or dividends only) is unknown in the same way: skipping it
+    would let an older year stand in for one that may have been a loss.
     """
-    complete_years = [year for year in years if has_statement_data(history[year])]
+    complete_years = []                 # newest first; None for a year missing between two held ones
+    for year in (year for year in years if has_statement_data(history[year])):
+        if complete_years:
+            complete_years += [None] * years_missing_between(complete_years[-1], year)
+        complete_years.append(year)
     test_years = complete_years[:period]
     if len(test_years) < min_years:
         return 'FAIL'
-    known = [year for year in test_years if net_income_known(history[year])]
+    known = [year for year in test_years if year is not None and net_income_known(history[year])]
     positive_years = sum(1 for year in known if row_at(history, year).net_income > 0)
     deficits = len(known) - positive_years
     if positive_years >= min_years:
