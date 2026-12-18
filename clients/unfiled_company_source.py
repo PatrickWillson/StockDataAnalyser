@@ -23,6 +23,7 @@ from clients.eulerpool_client import EulerpoolClient
 from clients.rns_client import RnsClient
 from clients.foreign_sec_source import FULL_HISTORY_YEARS, MATCH_DAYS, MAX_NET_INCOME_GAP, home_listing_fundamentals
 from clients.yfinance_client import YFinanceClient
+from config.eulerpool_config import EULERPOOL_MATCH_REL
 from core.errors import DataSourceError, TickerNotCoveredError
 from core.fundamentals import CompanyFundamentals
 
@@ -75,7 +76,7 @@ class UnfiledCompanySource:
             f"FY{annual.income_statements[0].period_end[:4]} (a statistical service, not the company's filings: no SEC or "
             "ESEF XBRL on the free routes); price, dividends and profile from this listing"]
         notes.extend(annual.notes)
-        yahoo_years = len(annual.income_statements)
+        yahoo_years, yahoo_annual = len(annual.income_statements), annual
         london = yahoo.yahoo_symbol.upper().endswith(".L")
         added = []                      # (source, years added), in order
         if self.rns is not None and london:
@@ -89,9 +90,10 @@ class UnfiledCompanySource:
             if with_ch is not None:
                 added.append(("Companies House filed accounts", len(with_ch.income_statements) - len(annual.income_statements)))
                 annual = with_ch
-        if self.eulerpool is not None and not added:
+        if self.eulerpool is not None and (not added or len(annual.income_statements) < FULL_HISTORY_YEARS):
             before = len(annual.income_statements)
-            annual = self._with_eulerpool(yahoo, profile, annual, notes, yahoo_eps)
+            vendor = self._with_eulerpool(yahoo, profile, yahoo_annual, notes, yahoo_eps)
+            annual = self._behind_company_years(annual, yahoo_annual, vendor, notes) if added else vendor
             if len(annual.income_statements) > before:
                 added.append(("Eulerpool", len(annual.income_statements) - before))
         years = len(annual.income_statements)
@@ -168,6 +170,39 @@ class UnfiledCompanySource:
         return replace(annual, income_statements=tuple(sorted(annual.income_statements + history.income_statements,
                                                               key=lambda r: r.period_end, reverse=True)),
                        shares_by_year={**history.shares_by_year, **annual.shares_by_year})
+
+    @staticmethod
+    def _behind_company_years(annual, yahoo_annual, vendor, notes: List[str]):
+        """
+        Eulerpool's years (vendor: Yahoo's years with Eulerpool's, gated against Yahoo's) added to a record the
+        company's own figures leave under FULL_HISTORY_YEARS (Avacta: two filed years had shut out fourteen). The
+        company's figure stays for a year both have, and Eulerpool must agree with every one of them (§8.11).
+        """
+        def near(row, rows):
+            return next((r for r in rows if abs((dt.date.fromisoformat(r.period_end)
+                                                 - dt.date.fromisoformat(row.period_end)).days) <= MATCH_DAYS), None)
+        company = [r for r in annual.income_statements if near(r, yahoo_annual.income_statements) is None]
+        shared = [(r, v) for r in company if (v := near(r, vendor.income_statements)) is not None]
+        differ = [f"FY{r.period_end[:4]} {v.net_income / 1e6:,.1f}M against {r.net_income / 1e6:,.3f}M" for r, v in shared
+                  if abs(v.net_income - r.net_income) > eulerpool_mapper.allowed_gap(r.net_income, EULERPOOL_MATCH_REL)]
+        extra = tuple(v for v in vendor.income_statements if near(v, annual.income_statements) is None)
+        if differ:
+            notes.append("Eulerpool: its years above not used: its net income differs from the company's own figures ("
+                         + "; ".join(differ) + ")")
+            return annual
+        if not extra:
+            return annual
+        if shared:
+            notes.append(f"Eulerpool: FY{', FY'.join(sorted(r.period_end[:4] for r, _ in shared))} net income is the company's "
+                         "own figure, which Eulerpool's agrees with")
+        return replace(annual, income_statements=tuple(sorted(annual.income_statements + extra, key=lambda r: r.period_end,
+                                                              reverse=True)),
+                       balance_sheets=tuple(sorted(annual.balance_sheets + tuple(
+                           b for b in vendor.balance_sheets if near(b, annual.balance_sheets) is None),
+                           key=lambda r: r.period_end, reverse=True)),
+                       shares_by_year={**vendor.shares_by_year, **annual.shares_by_year},
+                       dividends_paid={**vendor.dividends_paid, **annual.dividends_paid},
+                       operating_cash_flow={**vendor.operating_cash_flow, **annual.operating_cash_flow})
 
     def _with_eulerpool(self, yahoo, profile, annual, notes: List[str], yahoo_eps=None):
         """

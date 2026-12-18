@@ -22,6 +22,7 @@ from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 
 from clients.companies_house_client import AccountsFiling, CompaniesHouseClient
 from clients.eulerpool_mapper import NO_SHARE_COUNT
+from clients.rns_mapper import held_rounded, rounded_note
 from config.companies_house_config import CH_MAX_FILINGS_READ
 from config.rns_config import (RNS_CHAIN_REL, RNS_DATE_TOLERANCE_DAYS, RNS_MATCH_REL, RNS_MATCH_UNITS,
                                RNS_MIN_OVERLAP_YEARS)
@@ -88,7 +89,7 @@ def companies_house_history(known: Mapping[str, float], readings: Sequence[Filin
                                         (r.prior_end, r.net_income[1], "comparative", r.total[1] if r.total else None)):
             key = next((e for e in by_end if _near(e, end)), end)
             by_end.setdefault(key, []).append((value, r.unit, kind, total))
-    pairs, disagreed = [], []
+    pairs, disagreed, rounded = [], [], []
     for end, held in known.items():
         key = next((e for e in by_end if _near(e, end)), None)
         if key is None:
@@ -96,6 +97,10 @@ def companies_house_history(known: Mapping[str, float], readings: Sequence[Filin
         pairs.append(end)
         if all(abs(v - held) > max(RNS_MATCH_REL * abs(held), RNS_MATCH_UNITS * unit)
                for value, unit, _, total in by_end[key] for v in (value, total) if v is not None):
+            if held_rounded(held, [value for value, _, _, _ in by_end[key]]):
+                pairs.remove(end)
+                rounded.append(fiscal_year(end))
+                continue
             disagreed.append(f"FY{fiscal_year(end)} {by_end[key][0][0] / 1e6:,.3f}M filed, {held / 1e6:,.3f}M in "
                              f"{held_source}")
     checked = f"within {RNS_MATCH_REL:.0%}, or {RNS_MATCH_UNITS:g} of the statement's rounding unit"
@@ -133,6 +138,8 @@ def companies_house_history(known: Mapping[str, float], readings: Sequence[Filin
              "accounts and as the next year's comparative takes the comparative (restated). Net income (attributable "
              "to the owners of the parent) only: revenue is not used (the checks do not reconcile it), no balance "
              "sheets, no share count or per-share figures for those years"]
+    if rounded:
+        notes.append(rounded_note(SOURCE, held_source, rounded))
     if restated:
         notes.append(f"{SOURCE}: restated in the next year's accounts: " + "; ".join(restated))
     if single:

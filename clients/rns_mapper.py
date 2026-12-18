@@ -484,6 +484,18 @@ def _years(statements: Sequence[RnsStatement]) -> Dict[str, Dict[str, object]]:
     return years
 
 
+def held_rounded(held: float, values: Sequence[Optional[float]]) -> bool:
+    """Whether the held figure is a whole number of millions that one of the company's figures rounds to, within
+    RNS_CHAIN_REL of it (Yahoo's -3.000M for Facilities by ADF's -3.053M; not 2.000M for 2.280M): it then neither
+    confirms nor contradicts them."""
+    return held % 1e6 == 0 and any(v is not None and abs(v - held) <= min(0.5e6, RNS_CHAIN_REL * abs(v)) for v in values)
+
+
+def rounded_note(source: str, held_source: str, years: Sequence[str]) -> str:
+    return (f"{source}: FY{', FY'.join(sorted(years))} set aside in the check: {held_source} rounded to whole millions, which "
+            "the company's figure rounds to")
+
+
 def rns_history(annual: EdgarAnnualData, statements: Sequence[RnsStatement],
                 filed_source: str = "Yahoo Finance's statements",
                 vendor: Optional[Mapping[str, float]] = None) -> RnsHistory:
@@ -508,7 +520,7 @@ def rns_history(annual: EdgarAnnualData, statements: Sequence[RnsStatement],
     filed = {row.period_end: row for row in annual.income_statements if row.net_income is not None}
     if not filed:
         return not_used("no filed years to check it against")
-    pairs, disagreed, sided = [], [], []
+    pairs, disagreed, sided, rounded = [], [], [], []
     for end, row in filed.items():
         match = next((e for e in years if abs((dt.date.fromisoformat(e) - dt.date.fromisoformat(end)).days)
                       <= RNS_DATE_TOLERANCE_DAYS), None)
@@ -524,6 +536,10 @@ def rns_history(annual: EdgarAnnualData, statements: Sequence[RnsStatement],
                for value in (ours, years[match]["first_reported"]) + tuple(years[match]["totals"])):
             if vendor_confirms(vendor, end, ours) and not vendor_confirms(vendor, end, theirs):
                 sided.append(f"FY{fiscal_year(end)} {ours / 1e6:,.3f}M announced, {theirs / 1e6:,.3f}M in {filed_source}")
+                continue
+            if held_rounded(theirs, (ours, years[match]["first_reported"])):
+                pairs.remove(end)
+                rounded.append(fiscal_year(end))
                 continue
             disagreed.append(f"FY{fiscal_year(end)} {ours / 1e6:,.3f}M announced, {theirs / 1e6:,.3f}M in {filed_source}")
     checked = (f"within {RNS_MATCH_REL:.0%}, or {RNS_MATCH_UNITS:g} of the statement's rounding unit")
@@ -559,6 +575,8 @@ def rns_history(annual: EdgarAnnualData, statements: Sequence[RnsStatement],
     if sided:
         notes.append(f"{SOURCE}: where the announced net income and {filed_source} disagreed, Eulerpool has the "
                      f"announced figure (two sources against one), so the announcements are used: " + "; ".join(sided))
+    if rounded:
+        notes.append(rounded_note(SOURCE, filed_source, rounded))
     if bridged:
         notes.append(f"{SOURCE}: links bridged: " + "; ".join(bridged))
     if broken is not None:

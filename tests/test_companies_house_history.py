@@ -156,3 +156,19 @@ def test_a_reading_whose_year_end_is_not_the_registers_is_dropped(tmp_path):
     history = CompaniesHouseHistorySource(FakeClient(tmp_path), read_filing=misdated).history("Example plc", KNOWN, "GBP", 4)
     assert history.income_statements == () and "6 accounts read, 0 reconciled" not in " ".join(history.notes)
     assert any("no accounts could be read and reconciled" in n for n in history.notes)
+
+
+def test_a_held_year_rounded_to_whole_millions_neither_confirms_nor_contradicts():
+    """Facilities by ADF: Yahoo has FY2024 as exactly -3.000M, the accounts -3.053M; FY2022 and FY2023 agree to the
+    thousand. A figure that rounds to the held whole million is set aside, and two other years must still agree."""
+    known = {"2024-12-31": -3_000 * K, "2023-12-31": 794 * K, "2022-12-31": 4_612 * K}
+    readings = [filing("2024-12-31", -3_053, 794), filing("2023-12-31", 794, 4_612), filing("2022-12-31", 4_612, 1_305),
+                filing("2021-12-31", 1_305, -402)]
+    history = companies_house_history(known, readings, "GBP")
+    assert years(history) == {"2021-12-31": 1_305, "2020-12-31": -402}
+    assert any("FY2024" in n and "whole millions" in n for n in history.notes)
+    # not within the rounding: a disagreement; and only one other year agreeing is not enough
+    off = [filing("2024-12-31", -3_600, 794)] + readings[1:]
+    assert companies_house_history(known, off, "GBP").income_statements == ()
+    few = {"2024-12-31": -3_000 * K, "2023-12-31": 794 * K}
+    assert companies_house_history(few, readings[:2], "GBP").income_statements == ()

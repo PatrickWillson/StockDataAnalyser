@@ -519,3 +519,18 @@ def test_an_attribution_right_after_the_discontinued_line_is_the_whole_profit():
         ["Loss from discontinued operations", "(716)", "(425)"], ["Attributable to:"],
         ["- Equity holders of the parent", "584", "662"]])
     assert parse_statement(page, 1).net_income == (584_000, 662_000)
+
+
+def test_an_announced_year_that_yahoo_rounds_to_whole_millions_is_set_aside():
+    """Facilities by ADF FY2024: announced -3.053M, Yahoo exactly -3.000M; the other overlapping years agree."""
+    def statement(end, ni, prior):
+        return RnsStatement(int(end[:4]), end, f"{int(end[:4]) - 1}{end[4:]}", "GBP", 1000.0, (ni, prior), (None, None), "x", None)
+    sts = [statement("2024-12-31", -3_053_000.0, 794_000.0), statement("2023-12-31", 794_000.0, 4_612_000.0),
+           statement("2022-12-31", 4_612_000.0, 1_305_000.0)]
+    held = SimpleNamespace(currency="GBP", income_statements=tuple(
+        IncomeStatementRow(e, None, n, None) for e, n in (("2024-12-31", -3e6), ("2023-12-31", 794e3), ("2022-12-31", 4.612e6))))
+    history = rns_history(held, sts)
+    assert [(r.period_end, r.net_income) for r in history.income_statements] == [("2021-12-31", 1_305_000.0)]
+    assert any("FY2024" in n and "whole millions" in n for n in history.notes)
+    from clients.rns_mapper import held_rounded
+    assert held_rounded(-3e6, [-3_053_000.0]) and not held_rounded(2e6, [2_280_000.0]) and not held_rounded(794e3, [800e3])

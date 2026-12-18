@@ -279,3 +279,37 @@ def test_without_filed_accounts_eulerpool_is_still_tried_and_other_exchanges_nev
     other = FakeCompaniesHouse()
     UnfiledCompanySource(StatementsYahoo(_statements()), None, None, other).fetch_fundamentals("HBH.XETRA")
     assert other.asked == []
+
+
+class VendorYears(FakeEulerpool):
+    """Eulerpool agreeing with the Yahoo years (140M, 100M, 160M for FY2025-FY2023, whole millions) and reaching further."""
+    def __init__(self, older):
+        super().__init__()
+        self.older = older
+
+    def fetch_statements(self, isin):
+        data = super().fetch_statements(isin)
+        income = [("2026-02-28", 140.0), ("2025-02-28", 100.0), ("2024-02-29", 160.0)] + self.older
+        data["income"] = [{"period": e, "revenue": 6000.0, "netIncome": ni} for e, ni in income]
+        data["balance_quarterly"] = [dict(data["balance_quarterly"][0], period=e) for e, _ in income]
+        return data
+
+
+def test_eulerpool_reaches_behind_the_company_years_while_the_record_is_short():
+    """Avacta: two filed-accounts years shut out fourteen Eulerpool years (20 -> 6). Under ten years, Eulerpool's years
+    before the company's are still added; the company's figure stays for a year both have."""
+    filed = FakeCompaniesHouse(rows=(IncomeStatementRow("2023-02-28", None, 90.4e6, None),))
+    vendor = VendorYears([("2023-02-28", 90.0), ("2022-02-28", 80.0), ("2021-02-28", 70.0)])
+    f = UnfiledCompanySource(LondonYahoo(), vendor, None, filed).fetch_fundamentals("HBH.LSE")
+    by_end = {r.period_end: r.net_income for r in f.annual_income_statements}
+    assert by_end["2023-02-28"] == 90.4e6 and by_end["2022-02-28"] == 80e6 and by_end["2021-02-28"] == 70e6
+    assert len(by_end) == len(f.annual_income_statements)
+    assert any("1 from Companies House filed accounts; 2 from Eulerpool" in n for n in f.notes)
+
+
+def test_eulerpool_years_are_refused_when_it_disagrees_with_the_company_years():
+    filed = FakeCompaniesHouse(rows=(IncomeStatementRow("2023-02-28", None, 60e6, None),))
+    vendor = VendorYears([("2023-02-28", 90.0), ("2022-02-28", 80.0)])
+    f = UnfiledCompanySource(LondonYahoo(), vendor, None, filed).fetch_fundamentals("HBH.LSE")
+    assert "2022-02-28" not in {r.period_end for r in f.annual_income_statements}
+    assert any("Eulerpool" in n and "not used" in n and "the company's own" in n for n in f.notes)
